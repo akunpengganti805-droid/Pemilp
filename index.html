@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>E-Voting PRO - File Support</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap');
+        
+        :root {
+            --primary: #6366f1;
+            --secondary: #a855f7;
+            --bg-dark: #020617;
+        }
+
+        body {
+            font-family: 'Space Grotesk', sans-serif;
+            background-color: var(--bg-dark);
+            color: #f8fafc;
+            overflow-x: hidden;
+        }
+
+        /* Latar Belakang Bergerak Sesuai Permintaan */
+        .animated-bg {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: -1;
+            background: radial-gradient(circle at 50% 50%, #1e1b4b 0%, #020617 100%);
+        }
+
+        .orb {
+            position: absolute; border-radius: 50%; filter: blur(80px); opacity: 0.4;
+            animation: move 20s infinite alternate;
+        }
+
+        @keyframes move {
+            from { transform: translate(0, 0); }
+            to { transform: translate(150px, 150px); }
+        }
+
+        .orb-1 { width: 500px; height: 500px; background: var(--primary); top: -150px; left: -100px; }
+        .orb-2 { width: 450px; height: 450px; background: var(--secondary); bottom: -100px; right: -50px; animation-delay: -5s; }
+
+        .glass {
+            background: rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(15px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .gradient-text {
+            background: linear-gradient(to right, #818cf8, #c084fc);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .page-fade { animation: fadeIn 0.8s ease-out forwards; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(15px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .input-dark {
+            background: rgba(0, 0, 0, 0.4);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: white;
+        }
+        .input-dark:focus { border-color: var(--primary); outline: none; box-shadow: 0 0 10px rgba(99, 102, 241, 0.2); }
+
+        /* Custom File Input Styling */
+        .file-input-label {
+            cursor: pointer;
+            transition: all 0.3s;
+            border: 2px dashed rgba(255, 255, 255, 0.1);
+        }
+        .file-input-label:hover { border-color: var(--primary); background: rgba(99, 102, 241, 0.05); }
+    </style>
+</head>
+<body class="min-h-screen">
+
+    <div class="animated-bg">
+        <div class="orb orb-1"></div>
+        <div class="orb orb-2"></div>
+    </div>
+
+    <div id="app" class="relative z-10 min-h-screen flex flex-col">
+        <!-- Navbar -->
+        <header class="p-6">
+            <div class="max-w-7xl mx-auto flex justify-between items-center glass p-4 rounded-2xl">
+                <div class="flex items-center gap-3 cursor-pointer" onclick="navigate('voter-home')">
+                    <div class="bg-indigo-600 p-2 rounded-xl shadow-lg">
+                        <i data-lucide="shield-check" class="text-white w-6 h-6"></i>
+                    </div>
+                    <span class="text-2xl font-bold tracking-tighter gradient-text uppercase">E-Voting</span>
+                </div>
+                <div id="nav-menu"></div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main id="main-content" class="flex-grow p-4 md:p-8 max-w-7xl mx-auto w-full"></main>
+
+        <!-- Toast -->
+        <div id="toast" class="fixed bottom-10 left-1/2 -translate-x-1/2 z-[100] opacity-0 transition-all duration-500">
+            <div id="toast-body" class="glass px-8 py-3 rounded-full flex items-center gap-3 shadow-2xl"></div>
+        </div>
+    </div>
+
+    <script>
+        // --- State Management ---
+        let state = {
+            view: 'voter-home',
+            isAdmin: false,
+            candidates: JSON.parse(localStorage.getItem('vote_db_candidates')) || [],
+            hasVoted: localStorage.getItem('vote_status_voted') === 'true',
+            tempPhoto: null
+        };
+
+        const CRED = { n: '73', p: '0' };
+
+        // --- Logic ---
+        function save() {
+            localStorage.setItem('vote_db_candidates', JSON.stringify(state.candidates));
+            localStorage.setItem('vote_status_voted', state.hasVoted);
+        }
+
+        function notify(msg, type = 'success') {
+            const t = document.getElementById('toast');
+            const b = document.getElementById('toast-body');
+            b.innerHTML = `<i data-lucide="${type === 'success' ? 'check' : 'info'}" class="${type === 'success' ? 'text-green-400' : 'text-red-400'}"></i><span>${msg}</span>`;
+            lucide.createIcons();
+            t.classList.add('opacity-100');
+            setTimeout(() => t.classList.remove('opacity-100'), 3000);
+        }
+
+        function navigate(v) { state.view = v; render(); }
+
+        function handleLogin(e) {
+            e.preventDefault();
+            const n = document.getElementById('in-n').value;
+            const p = document.getElementById('in-p').value;
+            if (n === CRED.n && p === CRED.p) {
+                state.isAdmin = true;
+                state.view = 'admin-dashboard';
+                notify("Login Berhasil");
+                render();
+            } else {
+                notify("Akses Ditolak", 'error');
+            }
+        }
+
+        // Handle Image Upload & Convert to Base64
+        function handleFile(e) {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (f) => {
+                    state.tempPhoto = f.target.result;
+                    document.getElementById('preview-container').innerHTML = `<img src="${f.target.result}" class="w-full h-full object-cover rounded-xl">`;
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        function addCandidate(e) {
+            e.preventDefault();
+            if (!state.tempPhoto) {
+                notify("Harap unggah foto kandidat", "error");
+                return;
+            }
+            const c = {
+                id: Date.now(),
+                name: document.getElementById('c-name').value,
+                vision: document.getElementById('c-vision').value,
+                mission: document.getElementById('c-mission').value,
+                photo: state.tempPhoto,
+                votes: 0
+            };
+            state.candidates.push(c);
+            state.tempPhoto = null;
+            save();
+            notify("Kandidat berhasil disimpan");
+            render();
+        }
+
+        function deleteCandidate(id) {
+            state.candidates = state.candidates.filter(c => c.id !== id);
+            save();
+            notify("Kandidat dihapus", "error");
+            render();
+        }
+
+        function vote(id) {
+            if (state.hasVoted) return notify("Anda sudah memilih", "error");
+            const idx = state.candidates.findIndex(c => c.id === id);
+            state.candidates[idx].votes++;
+            state.hasVoted = true;
+            save();
+            notify("Terima kasih atas pilihan Anda");
+            navigate('voter-home');
+        }
+
+        // --- Render Views ---
+        function render() {
+            const main = document.getElementById('main-content');
+            const nav = document.getElementById('nav-menu');
+
+            nav.innerHTML = state.isAdmin ? 
+                `<button onclick="state.isAdmin=false; navigate('voter-home')" class="text-red-400 font-bold flex items-center gap-2"><i data-lucide="log-out" class="w-5 h-5"></i> Logout</button>` :
+                `<button onclick="navigate('admin-login')" class="glass px-4 py-2 rounded-xl text-sm font-bold">Admin</button>`;
+
+            let html = '';
+            switch(state.view) {
+                case 'voter-home':
+                    html = `
+                        <div class="page-fade text-center py-20">
+                            <h1 class="text-6xl md:text-8xl font-black mb-6 tracking-tight">E-PEMILU <br><span class="gradient-text">DIGITAL</span></h1>
+                            <p class="text-slate-400 text-lg mb-12 max-w-xl mx-auto">Sistem pemilihan berbasis digital yang aman, cepat, dan transparan.</p>
+                            ${state.hasVoted ? `
+                                <div class="glass p-8 rounded-3xl inline-block border-green-500/20">
+                                    <i data-lucide="check-circle" class="w-12 h-12 text-green-500 mx-auto mb-4"></i>
+                                    <p class="text-xl font-bold">Anda Sudah Memberikan Suara</p>
+                                </div>
+                            ` : `
+                                <button onclick="navigate('voter-ballot')" class="bg-indigo-600 hover:bg-indigo-500 text-white px-10 py-4 rounded-2xl font-bold text-xl transition-all shadow-2xl shadow-indigo-500/20">Mulai Memilih</button>
+                            `}
+                        </div>`;
+                    break;
+
+                case 'voter-ballot':
+                    html = `
+                        <div class="page-fade">
+                            <div class="mb-10 flex justify-between items-end">
+                                <div>
+                                    <h2 class="text-4xl font-bold">Surat Suara</h2>
+                                    <p class="text-slate-400 italic">Pilihlah sesuai hati nurani Anda.</p>
+                                </div>
+                                <button onclick="navigate('voter-home')" class="glass p-3 rounded-full hover:bg-white/10"><i data-lucide="x"></i></button>
+                            </div>
+                            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                                ${state.candidates.length === 0 ? '<p class="col-span-full text-center text-slate-500 py-20">Belum ada kandidat yang terdaftar.</p>' : ''}
+                                ${state.candidates.map((c, i) => `
+                                    <div class="glass rounded-[2rem] overflow-hidden group">
+                                        <div class="h-80 relative overflow-hidden bg-slate-800">
+                                            <img src="${c.photo}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+                                            <div class="absolute top-4 left-4 bg-indigo-600 px-4 py-2 rounded-xl font-bold">No. ${i+1}</div>
+                                        </div>
+                                        <div class="p-8">
+                                            <h3 class="text-2xl font-bold mb-4">${c.name}</h3>
+                                            <div class="space-y-4 mb-8 h-32 overflow-y-auto custom-scroll pr-2">
+                                                <div><span class="text-indigo-400 text-xs font-bold block">VISI</span><p class="text-sm text-slate-300">"${c.vision}"</p></div>
+                                                <div><span class="text-indigo-400 text-xs font-bold block">MISI</span><p class="text-sm text-slate-400">${c.mission}</p></div>
+                                            </div>
+                                            <button onclick="vote(${c.id})" class="w-full py-4 rounded-xl bg-white text-slate-900 font-bold hover:bg-indigo-500 hover:text-white transition-all">Pilih Sekarang</button>
+                                        </div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>`;
+                    break;
+
+                case 'admin-login':
+                    html = `
+                        <div class="page-fade max-w-md mx-auto mt-20 glass p-10 rounded-[2.5rem]">
+                            <h2 class="text-3xl font-bold text-center mb-8">Admin Portal</h2>
+                            <form onsubmit="handleLogin(event)" class="space-y-6">
+                                <input type="text" id="in-n" required placeholder="NIK Admin" class="w-full input-dark rounded-xl px-5 py-4">
+                                <input type="password" id="in-p" required placeholder="Password" class="w-full input-dark rounded-xl px-5 py-4">
+                                <button type="submit" class="w-full bg-indigo-600 py-4 rounded-xl font-bold text-lg hover:bg-indigo-500 transition-all shadow-xl shadow-indigo-500/30">Masuk Dashboard</button>
+                            </form>
+                        </div>`;
+                    break;
+
+                case 'admin-dashboard':
+                    const total = state.candidates.reduce((a, b) => a + b.votes, 0);
+                    html = `
+                        <div class="page-fade space-y-8">
+                            <div class="flex justify-between items-center">
+                                <h1 class="text-4xl font-bold">Panel Admin</h1>
+                                <button onclick="state.candidates.forEach(c=>c.votes=0); state.hasVoted=false; save(); render(); notify('Data direset', 'error')" class="text-red-400 text-sm font-bold underline">Hapus Semua Suara</button>
+                            </div>
+
+                            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                                <div class="glass p-8 rounded-3xl space-y-6">
+                                    <h3 class="font-bold flex items-center gap-2"><i data-lucide="bar-chart-3"></i> Perolehan Suara</h3>
+                                    ${state.candidates.map(c => `
+                                        <div class="space-y-2">
+                                            <div class="flex justify-between text-xs font-bold"><span>${c.name}</span><span>${c.votes} Suara</span></div>
+                                            <div class="h-2 w-full bg-white/5 rounded-full"><div class="h-full bg-indigo-500 rounded-full transition-all" style="width:${total === 0 ? 0 : (c.votes/total*100)}%"></div></div>
+                                        </div>
+                                    `).join('')}
+                                    <div class="pt-6 border-t border-white/10 text-center">
+                                        <p class="text-xs text-slate-500 font-bold uppercase">Total Partisipan</p>
+                                        <p class="text-4xl font-black">${total}</p>
+                                    </div>
+                                </div>
+
+                                <div class="lg:col-span-2 space-y-8">
+                                    <div class="glass p-8 rounded-3xl">
+                                        <h3 class="font-bold mb-6">Tambah Kandidat & Unggah Foto</h3>
+                                        <form onsubmit="addCandidate(event)" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                            <div class="md:col-span-2 flex flex-col md:flex-row gap-6">
+                                                <div class="w-full md:w-1/3">
+                                                    <label class="file-input-label w-full aspect-square flex flex-col items-center justify-center rounded-xl overflow-hidden bg-white/5" id="preview-container">
+                                                        <i data-lucide="image-plus" class="text-slate-500 mb-2"></i>
+                                                        <span class="text-xs text-slate-500">Pilih Foto</span>
+                                                        <input type="file" accept="image/*" class="hidden" onchange="handleFile(event)">
+                                                    </label>
+                                                </div>
+                                                <div class="flex-grow space-y-4">
+                                                    <input type="text" id="c-name" required placeholder="Nama Kandidat" class="w-full input-dark rounded-xl px-4 py-3">
+                                                    <textarea id="c-vision" required placeholder="Visi Utama" class="w-full input-dark rounded-xl px-4 py-3 h-20"></textarea>
+                                                </div>
+                                            </div>
+                                            <div class="md:col-span-2">
+                                                <textarea id="c-mission" required placeholder="Misi (Gunakan titik atau koma untuk memisahkan poin)" class="w-full input-dark rounded-xl px-4 py-3 h-24"></textarea>
+                                                <button type="submit" class="w-full mt-4 bg-indigo-600 py-3 rounded-xl font-bold">Daftarkan Kandidat</button>
+                                            </div>
+                                        </form>
+                                    </div>
+
+                                    <div class="glass rounded-3xl overflow-hidden">
+                                        <table class="w-full text-left text-sm">
+                                            <thead class="bg-white/5 text-slate-500"><tr><th class="px-6 py-4">Kandidat</th><th class="px-6 py-4">Status</th><th class="px-6 py-4 text-right">Aksi</th></tr></thead>
+                                            <tbody class="divide-y divide-white/5">
+                                                ${state.candidates.map(c => `
+                                                    <tr>
+                                                        <td class="px-6 py-4 flex items-center gap-3"><img src="${c.photo}" class="w-8 h-8 rounded-lg object-cover"><b>${c.name}</b></td>
+                                                        <td class="px-6 py-4 text-xs text-slate-400">${c.votes} Suara</td>
+                                                        <td class="px-6 py-4 text-right"><button onclick="deleteCandidate(${c.id})" class="text-red-500"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td>
+                                                    </tr>
+                                                `).join('')}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>`;
+                    break;
+            }
+            main.innerHTML = html;
+            lucide.createIcons();
+        }
+
+        window.onload = render;
+    </script>
+</body>
+</html>
